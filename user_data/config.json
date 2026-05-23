@@ -41,17 +41,19 @@
         },
         "ccxt_async_config": {},
         "pair_whitelist": [
+            "BTC/USDT:USDT",
+            "ETH/USDT:USDT"
         ],
         "pair_blacklist": [
         ]
     },
     "pairlists": [
         {
-            "method": "VolumePairList",
-            "number_assets": 20,
-            "sort_key": "quoteVolume",
-            "min_value": 0,
-            "refresh_period": 1800
+            "method": "StaticPairList",
+            "pair_whitelist": [
+                "BTC/USDT:USDT",
+                "ETH/USDT:USDT"
+            ]
         }
     ],
     "telegram": {
