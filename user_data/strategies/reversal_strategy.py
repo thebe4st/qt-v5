@@ -64,12 +64,12 @@ class ReversalStrategy(IStrategy):
         "0": 0.04,
     }
 
-    stoploss = -0.08
+    stoploss = -0.03
 
     trailing_stop = True
-    trailing_only_offset_is_reached = False
-    trailing_stop_positive = 0.02     # 2%
-    trailing_stop_positive_offset = 0.04 
+    trailing_only_offset_is_reached = True
+    trailing_stop_positive = 0.01
+    trailing_stop_positive_offset = 0.02
 
     timeframe = "5m"
 
@@ -92,6 +92,7 @@ class ReversalStrategy(IStrategy):
 
     lookback = IntParameter(low=20, high=80, default=50, space="buy", optimize=True, load=True)
     signal_threshold = IntParameter(low=1, high=3, default=2, space="buy", optimize=True, load=True)
+    enable_wedge = BooleanParameter(default=False, space="buy", optimize=True, load=True)    
 
     plot_config = {
         "main_plot": {
@@ -142,8 +143,12 @@ class ReversalStrategy(IStrategy):
             'up_rv': 'dtb_up_rv'
         }, inplace=True)
 
-        tpw = ThreePushWedge(dataframe, lookback=lb, min_pushes=3, threshold=0.3)
-        dataframe = tpw.calculate()
+        if self.enable_wedge.value:
+            tpw = ThreePushWedge(dataframe, lookback=lb, min_pushes=3, threshold=0.3)
+            dataframe = tpw.calculate()
+        else:
+            dataframe['wedge_signal'] = False
+            dataframe['wedge_direction'] = None
 
         dataframe['upper_channel'] = dataframe[['rc_upper_channel', 'dtb_upper_channel']].max(axis=1)
         dataframe['lower_channel'] = dataframe[['rc_lower_channel', 'dtb_lower_channel']].min(axis=1)
@@ -152,17 +157,21 @@ class ReversalStrategy(IStrategy):
         dataframe['buy_signal_count'] = (
             dataframe['rc_up_signal'].astype(int) +
             dataframe['dtb_up_signal'].astype(int) +
-            (dataframe['wedge_signal'] & (dataframe['wedge_direction'] == 'long')).astype(int)
+            ((dataframe['wedge_signal'] & (dataframe['wedge_direction'] == 'long')) if self.enable_wedge.value else 0)
         )
         
         dataframe['sell_signal_count'] = (
             dataframe['rc_dn_signal'].astype(int) +
             dataframe['dtb_dn_signal'].astype(int) +
-            (dataframe['wedge_signal'] & (dataframe['wedge_direction'] == 'short')).astype(int)
+            ((dataframe['wedge_signal'] & (dataframe['wedge_direction'] == 'short')) if self.enable_wedge.value else 0)
         )
 
         dataframe["rsi"] = ta.RSI(dataframe)
         dataframe["volume_mean"] = dataframe["volume"].rolling(window=20).mean()
+        
+        dataframe["adx"] = ta.ADX(dataframe)
+        dataframe["plus_di"] = ta.PLUS_DI(dataframe)
+        dataframe["minus_di"] = ta.MINUS_DI(dataframe)
 
         return dataframe
 
@@ -173,6 +182,8 @@ class ReversalStrategy(IStrategy):
             (
                 (dataframe['buy_signal_count'] >= threshold)
                 & (dataframe["rsi"] < 60)
+                # & (dataframe["adx"] < 25)
+                & (dataframe["minus_di"] < dataframe["plus_di"])
                 & (dataframe["volume"] > dataframe["volume_mean"] * 0.5)
                 & (dataframe["volume"] > 0)
             ),
@@ -183,6 +194,8 @@ class ReversalStrategy(IStrategy):
             (
                 (dataframe['sell_signal_count'] >= threshold)
                 & (dataframe["rsi"] > 40)
+                # & (dataframe["adx"] < 25)
+                & (dataframe["plus_di"] < dataframe["minus_di"])
                 & (dataframe["volume"] > dataframe["volume_mean"] * 0.5)
                 & (dataframe["volume"] > 0)
             ),
@@ -194,8 +207,8 @@ class ReversalStrategy(IStrategy):
     def populate_exit_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         dataframe.loc[
             (
-                (dataframe['sell_signal_count'] >= 1)
-                & (dataframe["rsi"] > 70)
+                (dataframe['sell_signal_count'] >= 2)
+                & (dataframe["rsi"] > 75)
                 & (dataframe["volume"] > 0)
             ),
             "exit_long",
@@ -203,8 +216,8 @@ class ReversalStrategy(IStrategy):
 
         dataframe.loc[
             (
-                (dataframe['buy_signal_count'] >= 1)
-                & (dataframe["rsi"] < 30)
+                (dataframe['buy_signal_count'] >= 2)
+                & (dataframe["rsi"] < 25)
                 & (dataframe["volume"] > 0)
             ),
             "exit_short",
